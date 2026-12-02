@@ -133,20 +133,28 @@ class _EmailVerificationScreenContent extends StatefulWidget {
 
 class __EmailVerificationScreenContentState
     extends State<_EmailVerificationScreenContent> {
-  late final controller = EmailVerificationController(auth);
-  fba.FirebaseAuth get auth => widget.auth ?? fba.FirebaseAuth.instance;
-  fba.User get user => auth.currentUser!;
+  late final EmailVerificationController controller;
   bool isLoading = false;
 
   @override
   void initState() {
-    _ambiguate(
-      SchedulerBinding.instance,
-    )!.addPostFrameCallback(_sendEmailVerification);
     super.initState();
+    controller = EmailVerificationController(
+      widget.auth ?? fba.FirebaseAuth.instance,
+    );
+    _ambiguate(SchedulerBinding.instance)!
+        .addPostFrameCallback(_sendEmailVerification);
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
   }
 
   void _sendEmailVerification(void _) {
+    if (!mounted) return;
+
     controller
       ..addListener(() {
         setState(() {});

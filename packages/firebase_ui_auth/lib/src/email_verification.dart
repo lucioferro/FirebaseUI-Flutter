@@ -45,6 +45,7 @@ class EmailVerificationController extends ValueNotifier<EmailVerificationState>
 
   final AppLinks _appLinks;
   StreamSubscription<Uri>? _linkSubscription;
+  bool _disposed = false;
 
   EmailVerificationController(this.auth, {AppLinks? appLinks})
     : _appLinks = appLinks ?? AppLinks(),
@@ -64,6 +65,7 @@ class EmailVerificationController extends ValueNotifier<EmailVerificationState>
 
   @override
   void dispose() {
+    _disposed = true;
     _linkSubscription?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -89,6 +91,9 @@ class EmailVerificationController extends ValueNotifier<EmailVerificationState>
     return platform == TargetPlatform.android || platform == TargetPlatform.iOS;
   }
 
+  bool _isActiveFor(fba.User user) =>
+      !_disposed && auth.currentUser?.uid == user.uid;
+
   /// Reloads firebase user and updates the [state].
   ///
   /// Does nothing when no user is signed in. This runs on every app resume,
@@ -96,13 +101,24 @@ class EmailVerificationController extends ValueNotifier<EmailVerificationState>
   /// OAuth sign in brings the app back to the foreground while
   /// [fba.FirebaseAuth.currentUser] is still null.
   Future<void> reload() async {
-    if (auth.currentUser == null) return;
+    final user = auth.currentUser;
+    if (_disposed || user == null) return;
 
-    await user.reload();
+    try {
+      await user.reload();
+    } on fba.FirebaseAuthException catch (e) {
+      if (!_isActiveFor(user) || e.code == 'no-current-user') return;
+      rethrow;
+    }
 
-    if (user.email == null) {
+    final refreshedUser = auth.currentUser;
+    if (_disposed || refreshedUser == null || refreshedUser.uid != user.uid) {
+      return;
+    }
+
+    if (refreshedUser.email == null) {
       value = EmailVerificationState.unresolved;
-    } else if (user.emailVerified) {
+    } else if (refreshedUser.emailVerified) {
       value = EmailVerificationState.verified;
     } else {
       value = EmailVerificationState.unverified;
@@ -120,15 +136,20 @@ class EmailVerificationController extends ValueNotifier<EmailVerificationState>
     TargetPlatform platform,
     fba.ActionCodeSettings? actionCodeSettings,
   ) async {
+    final user = auth.currentUser;
+    if (_disposed || user == null) return;
+
     value = EmailVerificationState.sending;
     try {
       await user.sendEmailVerification(actionCodeSettings);
     } on Exception catch (e) {
+      if (!_isActiveFor(user)) return;
       error = e;
       value = EmailVerificationState.failed;
       return;
     }
 
+    if (!_isActiveFor(user)) return;
     if (_isMobile(platform)) {
       value = EmailVerificationState.pending;
 
@@ -136,22 +157,28 @@ class EmailVerificationController extends ValueNotifier<EmailVerificationState>
 
       _linkSubscription = _appLinks.uriLinkStream.listen(
         (Uri uri) async {
+          if (!_isActiveFor(user)) return;
           try {
             final code = uri.queryParameters['oobCode'];
             if (code != null) {
               await auth.checkActionCode(code);
+              if (!_isActiveFor(user)) return;
               await auth.applyActionCode(code);
+              if (!_isActiveFor(user)) return;
               await user.reload();
+              if (!_isActiveFor(user)) return;
               value = EmailVerificationState.verified;
               _linkSubscription?.cancel();
             }
           } on Exception catch (err) {
+            if (!_isActiveFor(user)) return;
             error = err;
             value = EmailVerificationState.failed;
             _linkSubscription?.cancel();
           }
         },
         onError: (error) {
+          if (!_isActiveFor(user)) return;
           this.error = error is Exception ? error : Exception(error.toString());
           value = EmailVerificationState.failed;
           _linkSubscription?.cancel();
