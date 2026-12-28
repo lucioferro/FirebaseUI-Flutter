@@ -157,6 +157,7 @@ class __EmailVerificationScreenContentState
 
     controller
       ..addListener(() {
+        if (!mounted) return;
         setState(() {});
 
         if (state == EmailVerificationState.verified) {
@@ -192,7 +193,13 @@ class __EmailVerificationScreenContentState
             variant: ButtonVariant.filled,
             label: l.continueText,
             onTap: () async {
-              await controller.reload();
+              try {
+                await controller.reload();
+              } on Exception catch (e) {
+                if (!mounted) return;
+                controller.error = e;
+                controller.value = EmailVerificationState.failed;
+              }
             },
           ),
         ],

@@ -74,7 +74,16 @@ class EmailVerificationController extends ValueNotifier<EmailVerificationState>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      reload();
+      unawaited(_reloadOnResume());
+    }
+  }
+
+  Future<void> _reloadOnResume() async {
+    try {
+      await reload();
+    } on fba.FirebaseAuthException {
+      // Transient resume errors (such as offline/network failures) must not
+      // surface as uncaught async crashes; the user can still retry manually.
     }
   }
 

@@ -53,6 +53,12 @@ class _EditableUserDisplayNameState extends State<EditableUserDisplayName> {
   late bool _editing = displayName == null;
   bool _isLoading = false;
 
+  @override
+  void dispose() {
+    ctrl.dispose();
+    super.dispose();
+  }
+
   void _onEdit() {
     setState(() {
       _editing = true;
@@ -77,10 +83,12 @@ class _EditableUserDisplayNameState extends State<EditableUserDisplayName> {
         context,
       )?.callback(context, previousDisplayName, ctrl.text);
     } finally {
-      setState(() {
-        _editing = false;
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _editing = false;
+          _isLoading = false;
+        });
+      }
     }
   }
 

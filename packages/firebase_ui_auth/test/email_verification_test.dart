@@ -93,6 +93,38 @@ void main() {
 
       expect(controller.state, EmailVerificationState.sending);
     });
+
+    test(
+      'swallows transient FirebaseAuthException during app resume reload',
+      () async {
+        Object? uncaughtError;
+        late EmailVerificationController controller;
+
+        await runZonedGuarded(
+          () async {
+            final user = _VerificationUser();
+            final auth = MockAuth()..user = user;
+            controller = EmailVerificationController(
+              auth,
+              appLinks: MockAppLinks(),
+            );
+            addTearDown(controller.dispose);
+
+            controller.didChangeAppLifecycleState(AppLifecycleState.resumed);
+            user.reloadResult.completeError(
+              fba.FirebaseAuthException(code: 'network-request-failed'),
+            );
+            await Future<void>.delayed(Duration.zero);
+          },
+          (error, _) {
+            uncaughtError = error;
+          },
+        );
+
+        expect(uncaughtError, isNull);
+        expect(controller.state, EmailVerificationState.unverified);
+      },
+    );
   });
 
   testWidgets(

@@ -116,15 +116,16 @@ class _DeleteAccountButtonState extends State<DeleteAccountButton> {
       }
     }
 
-    if (!(confirmed ?? false)) return;
+    if (!(confirmed ?? false) || !mounted) return;
 
     setState(() {
       _isLoading = true;
     });
 
     try {
-      final user = auth.currentUser!;
-      await auth.currentUser?.delete();
+      final user = auth.currentUser;
+      if (user == null) return;
+      await user.delete();
 
       if (!mounted) return;
 
@@ -136,7 +137,7 @@ class _DeleteAccountButtonState extends State<DeleteAccountButton> {
       if (err.code == 'requires-recent-login') {
         if (widget.onSignInRequired != null) {
           final signedIn = await widget.onSignInRequired!();
-          if (signedIn) {
+          if (signedIn && mounted) {
             await _deleteAccount(skipConfirmation: true);
           }
         }
@@ -144,9 +145,11 @@ class _DeleteAccountButtonState extends State<DeleteAccountButton> {
     } on Exception catch (e) {
       widget.onDeleteFailed?.call(e);
     } finally {
-      setState(() {
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
   }
 
