@@ -192,50 +192,47 @@ class _LinkedProvidersRowState extends State<_LinkedProvidersRow> {
       () => Navigator.of(context).pop(result);
 
   Future<void> _unlinkProvider(BuildContext context, String providerId) async {
+    final auth = widget.auth;
+    final user = auth?.currentUser;
+    if (user == null || unlinkingProvider != null) return;
+
+    bool isCurrentUser() => mounted && auth?.currentUser?.uid == user.uid;
+
     setState(() {
       unlinkingProvider = providerId;
       error = null;
     });
 
-    bool? confirmed = !widget.showUnlinkConfirmationDialog;
-
-    if (!confirmed) {
-      final l = FirebaseUILocalizations.labelsOf(context);
-
-      confirmed = await showAdaptiveDialog<bool?>(
-        context: context,
-        builder: (context) {
-          return UniversalAlert(
-            onConfirm: pop(context, true),
-            onCancel: pop(context, false),
-            title: l.ulinkProviderAlertTitle,
-            confirmButtonText: l.confirmUnlinkButtonLabel,
-            cancelButtonText: l.cancelButtonLabel,
-            message: l.unlinkProviderAlertMessage,
-          );
-        },
-      );
-    }
-
     try {
-      if (!(confirmed ?? false)) return;
+      if (widget.showUnlinkConfirmationDialog) {
+        final l = FirebaseUILocalizations.labelsOf(context);
+        final confirmed = await showAdaptiveDialog<bool>(
+          context: context,
+          builder: (context) {
+            return UniversalAlert(
+              onConfirm: pop(context, true),
+              onCancel: pop(context, false),
+              title: l.ulinkProviderAlertTitle,
+              confirmButtonText: l.confirmUnlinkButtonLabel,
+              cancelButtonText: l.cancelButtonLabel,
+              message: l.unlinkProviderAlertMessage,
+            );
+          },
+        );
+        if (confirmed != true || !isCurrentUser()) return;
+      }
 
-      final user = widget.auth!.currentUser!;
       await user.unlink(providerId);
+      if (!isCurrentUser()) return;
       await user.reload();
+      if (!isCurrentUser()) return;
 
-      setState(() {
-        widget.onProviderUnlinked();
-        isEditing = false;
-      });
+      setState(() => isEditing = false);
+      widget.onProviderUnlinked();
     } on fba.FirebaseAuthException catch (e) {
-      setState(() {
-        error = e;
-      });
+      if (isCurrentUser()) setState(() => error = e);
     } finally {
-      setState(() {
-        unlinkingProvider = null;
-      });
+      if (mounted) setState(() => unlinkingProvider = null);
     }
   }
 

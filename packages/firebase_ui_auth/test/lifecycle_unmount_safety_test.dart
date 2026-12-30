@@ -4,6 +4,7 @@
 
 import 'dart:async';
 
+import 'package:firebase_auth/firebase_auth.dart' as fba;
 import 'package:firebase_ui_auth/firebase_ui_auth.dart';
 import 'package:firebase_ui_localizations/firebase_ui_localizations.dart';
 import 'package:flutter/material.dart';
@@ -12,6 +13,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'test_utils.dart';
 
 class _AsyncLifecycleUser extends MockUser {
+  _AsyncLifecycleUser({super.providerData});
+
+  final unlinkCompleter = Completer<fba.User>();
+  final unlinkedProviders = <String>[];
+  int reloads = 0;
+
+  @override
+  final emailVerified = true;
+
+  @override
+  Future<fba.User> unlink(String providerId) {
+    unlinkedProviders.add(providerId);
+    return unlinkCompleter.future;
+  }
+
   final deleteCompleter = Completer<void>();
   final updateNameCompleter = Completer<void>();
   final reloadCompleter = Completer<void>();
@@ -29,10 +45,15 @@ class _AsyncLifecycleUser extends MockUser {
   Future<void> updateDisplayName(String? value) => updateNameCompleter.future;
 
   @override
-  Future<void> reload() => reloadCompleter.future;
+  Future<void> reload() {
+    reloads++;
+    return reloadCompleter.future;
+  }
 }
 
 void main() {
+  setUpAll(() => setFirebaseUiIsTestMode(true));
+
   testWidgets(
     'DeleteAccountButton does not call setState after unmount during delete',
     (tester) async {
@@ -57,6 +78,46 @@ void main() {
       // Simulate auth session listener redirecting away while delete() is in flight.
       await tester.pumpWidget(const SizedBox.shrink());
       user.deleteCompleter.complete();
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'ProfileScreen can unmount while reloading after unlinking a provider',
+    (tester) async {
+      final user = _AsyncLifecycleUser(
+        providerData: [
+          MockUserInfo(providerId: 'password'),
+          MockUserInfo(providerId: 'phone'),
+        ],
+      );
+      final auth = MockAuth()..user = user;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: const [FirebaseUILocalizations.delegate],
+          home: ProfileScreen(
+            auth: auth,
+            providers: [EmailAuthProvider(), PhoneAuthProvider()],
+            avatar: const SizedBox.shrink(),
+          ),
+        ),
+      );
+
+      await tester.tap(find.byIcon(Icons.edit).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.remove_circle).first);
+      await tester.pump();
+      expect(user.unlinkedProviders, ['password']);
+
+      user.unlinkCompleter.complete(user);
+      await tester.pump();
+      expect(user.reloads, 1);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      user.reloadCompleter.complete();
       await tester.pump();
 
       expect(tester.takeException(), isNull);
